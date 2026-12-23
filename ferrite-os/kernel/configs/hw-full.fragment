@@ -1,0 +1,30 @@
+# Optional: native KMS and Wi-Fi drivers that need linux-firmware blobs. NOT part of the tested default build
+# (usage: EXTRA_FRAGMENTS=configs/hw-full.fragment ./build_kernel.sh). Without firmware these can replace a
+# working simpledrm console with a dead one, which is why they are opt-in.
+CONFIG_DRM_AMDGPU=y
+CONFIG_DRM_AMDGPU_SI=y
+CONFIG_DRM_AMDGPU_CIK=y
+CONFIG_DRM_RADEON=y
+CONFIG_DRM_NOUVEAU=y
+CONFIG_WIRELESS=y
+CONFIG_CFG80211=y
+CONFIG_MAC80211=y
+CONFIG_WLAN=y
+CONFIG_WLAN_VENDOR_INTEL=y
+CONFIG_IWLWIFI=y
+CONFIG_IWLDVM=y
+CONFIG_IWLMVM=y
+CONFIG_WLAN_VENDOR_ATH=y
+CONFIG_ATH9K=y
+CONFIG_ATH10K=y
+CONFIG_ATH10K_PCI=y
+CONFIG_ATH11K=y
+CONFIG_ATH11K_PCI=y
+CONFIG_WLAN_VENDOR_REALTEK=y
+CONFIG_RTW88=y
+CONFIG_RTW88_8822CE=y
+CONFIG_RTW89=y
+CONFIG_RTW89_8852BE=y
+CONFIG_WLAN_VENDOR_MEDIATEK=y
+CONFIG_MT7921E=y
+CONFIG_MT7925E=y

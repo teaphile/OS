@@ -1,0 +1,11 @@
+[package]
+name = "theme-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+common-ipc.workspace = true
+jpeg-decoder.workspace = true
+png.workspace = true
+serde_json.workspace = true

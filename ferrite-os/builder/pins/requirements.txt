@@ -1,0 +1,9 @@
+bison_bin==3.8.2.4
+cmake==4.5.1
+flex_bin==2.6.4.3
+fonttools==4.69.1
+meson==1.13.1
+ninja==1.13.2
+pillow==13.0.0
+pycdlib==1.23.0
+ziglang==0.17.1

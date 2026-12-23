@@ -1,0 +1,6 @@
+NAME="Ferrite"
+PRETTY_NAME="Ferrite OS 0.1 (Magnetite)"
+ID=ferrite
+VERSION_ID=0.1.0
+VERSION_CODENAME=magnetite
+HOME_URL="https://github.com/teaphile/OS"

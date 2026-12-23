@@ -1,0 +1,1 @@
+{ "name": "compositor", "exec": ["/usr/lib/os/compositor"], "user": "user", "ready": "notify", "on_failure": "console", "cpu_weight": 400, "oom_score_adj": -500 }

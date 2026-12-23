@@ -1,0 +1,1 @@
+{ "name": "debug-shell", "exec": ["/usr/bin/sh"], "tty": "ttyS0", "condition": "os.debug_shell", "env": { "TERM": "dumb" } }

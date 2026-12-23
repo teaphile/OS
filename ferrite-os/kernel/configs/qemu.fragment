@@ -1,0 +1,7 @@
+# Extra debug surface for emulator runs. Safe to ship; costs a few KiB.
+CONFIG_SERIAL_8250_EXTENDED=y
+CONFIG_FW_CFG_SYSFS=y
+CONFIG_PVPANIC=y
+CONFIG_PVPANIC_PCI=y
+CONFIG_EARLY_PRINTK=y
+CONFIG_DEBUG_FS=y

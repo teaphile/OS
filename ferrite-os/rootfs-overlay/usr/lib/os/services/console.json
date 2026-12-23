@@ -1,0 +1,1 @@
+{ "name": "console", "exec": ["/usr/bin/sh"], "tty": "tty1", "manual": true, "env": { "TERM": "linux" } }

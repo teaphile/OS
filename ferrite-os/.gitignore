@@ -1,0 +1,6 @@
+/build/
+/target/
+/release/
+*.iso
+*.qcow2
+__pycache__/

@@ -1,0 +1,1 @@
+{ "name": "netd", "exec": ["/usr/lib/os/netd"], "memory_high_mb": 32 }
