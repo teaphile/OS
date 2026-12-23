@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install Ferrite
+Comment=Put this system on a disk
+Exec=settings-app install
+Icon=install
+Keywords=setup;disk;harddisk;
+X-Live-Only=true

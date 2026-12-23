@@ -25,6 +25,7 @@ pub struct IndexEntry { pub name: String, pub version: String, pub summary: Stri
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct Generation { pub id: u32, pub created: u64, pub reason: String, /** name -> store directory */ pub packages: BTreeMap<String, String> }
 
+pub use blake3::Hasher;
 pub fn hash_hex(b: &[u8], n: usize) -> String { blake3::hash(b).to_hex()[..n].to_string() }
 fn valid_name(n: &str) -> bool { !n.is_empty() && n.len() < 64 && n.chars().all(|c| c.is_ascii_alphanumeric() || "-_.+".contains(c)) && !n.starts_with(['.', '-']) }
 /// Relative, no `..`, no absolute parts: a hostile archive must not write outside its store directory.

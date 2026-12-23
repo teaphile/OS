@@ -10,7 +10,7 @@ permissions:
 jobs:
   boot:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Install VirtualBox
@@ -38,12 +38,12 @@ jobs:
           $T vboxsvga graphicscontroller=vboxsvga vram=64 mouse=usbtablet cpus=2 memory=2048 || true
           $T vboxvga graphicscontroller=vboxvga || true
           $T efi-vmsvga firmware=efi || true
+          $T install-bios install=yes memory=2048 cpus=2 || true
+          $T install-efi install=yes firmware=efi memory=2048 cpus=2 || true
           sudo chown -R $USER shots; sudo dmesg | tail -40 > shots/dmesg.log
       - name: Publish results
         if: always()
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          for f in shots/*; do
-            base64 -w0 "$f" | jq -Rs '{content: ., encoding: "base64"}' > b.json
-            echo "::notice title=$(basename $f)::$(gh api repos/$GITHUB_REPOSITORY/git/blobs --input b.json -q .sha)"
-          done
+          tar -cJf r.txz shots; base64 -w0 r.txz | jq -Rs '{content: ., encoding: "base64"}' > b.json; ls -l r.txz
+          echo "::notice title=results::$(gh api repos/$GITHUB_REPOSITORY/git/blobs --input b.json -q .sha)"

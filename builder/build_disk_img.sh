@@ -3,11 +3,7 @@
 source "$(dirname "$0")/env.sh"; cd "$ROOT"
 O="${1:-$OUT/$OS_ID-$OS_VERSION-x86_64.img}"; SIZE_MB="${STATE_MB:-1500}"; L="$SRC/limine"; C="$B/limine-disk.conf"
 ID="$OS_VERSION-$(sha256sum "$OUT/root.squashfs" | cut -c1-8)"
-python3 - "$C" "$OS_NAME" "${EXTRA_CMDLINE:-}" <<'P'
-import sys; o, n, x = sys.argv[1:]; s = open("rootfs-overlay/boot/limine.conf").read()
-s = s.replace("@PREVIOUS@", "\n/@NAME@ (previous deployment)\n    protocol: linux\n    path: boot():/boot/vmlinuz\n    module_path: boot():/boot/initrd.img\n    cmdline: @ROOT@ deployment=previous quiet loglevel=3 @EXTRA@\n")
-open(o, "w").write(s.replace("@NAME@", n).replace("@ROOT@", "root=LABEL=OS_STATE").replace("@EXTRA@", x))
-P
+sed -e "s|@LABEL@|OS_STATE|; s|@EXTRA@|${EXTRA_CMDLINE:-}|" "$B/rootfs/usr/share/os/limine-disk.conf" > "$C"
 S="$B/state"; rm -rf "$S"; mkdir -p "$S/deployments/$ID"; cp --reflink=auto "$OUT/root.squashfs" "$S/deployments/$ID/"; ln -s "$ID" "$S/deployments/current"
 rm -f "$B/state.ext4"; truncate -s "${SIZE_MB}M" "$B/state.ext4"
 printf "[defaults]\n\tblocksize = 4096\n\tinode_size = 256\n\tinode_ratio = 16384\n[fs_types]\n\text4 = {\n\t\tfeatures = has_journal,extent\n\t}\n" > "$B/mke2fs.conf"

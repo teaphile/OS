@@ -14,6 +14,13 @@ cp -r "$HOST/xkb" "$T/usr/share/X11/xkb"; rm -rf "$T/usr/share/X11/xkb/geometry"
 L="$B/trixie/usr/lib/x86_64-linux-gnu"; D="$T/usr/lib/x86_64-linux-gnu"; mkdir -p "$D"
 for f in ld-linux-x86-64.so.2 libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 librt.so.1 libresolv.so.2 libnss_files.so.2 libnss_dns.so.2 libgcc_s.so.1 libstdc++.so.6; do [ -e "$L/$f" ] && cp -L "$L/$f" "$D/"; done
 ln -s ../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 "$T/usr/lib64/ld-linux-x86-64.so.2"
+# What the installer writes to a disk: its boot menu, plus static mke2fs and limine.
+cp "$HOST/static/mke2fs" "$HOST/static/limine" "$T/usr/lib/os/"; mkdir -p "$T/usr/share/os"
+python3 - "$T/usr/share/os/limine-disk.conf" "$OS_NAME" <<'P'
+import sys; o, n = sys.argv[1:]; s = open("rootfs-overlay/boot/limine.conf").read()
+s = s.replace("@PREVIOUS@", "\n/@NAME@ (previous deployment)\n    protocol: linux\n    path: boot():/boot/vmlinuz\n    module_path: boot():/boot/initrd.img\n    cmdline: @ROOT@ deployment=previous quiet loglevel=3 @EXTRA@\n")
+open(o, "w").write(s.replace("@NAME@", n).replace("@ROOT@", "root=LABEL=@LABEL@"))
+P
 echo "VARIANT_ID=${SOURCE_DATE_EPOCH}" >> "$T/etc/os-release"
 [ -x builder/make_repo.sh ] && builder/make_repo.sh "$T/usr/share/pkg/repo"
 find "$T" -type d -exec chmod 755 {} +; find "$T/etc" -type f -exec chmod 644 {} +

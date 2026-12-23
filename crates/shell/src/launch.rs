@@ -24,10 +24,11 @@ pub fn desktop(s: &str) -> Option<(Item, String)> {
     let body = s.split("[Desktop Entry]").nth(1)?.split("\n[").next()?;
     let get = |k: &str| body.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix('=')).map(str::trim);
     if get("NoDisplay") == Some("true") || get("Hidden") == Some("true") { return None }
+    if get("X-Live-Only") == Some("true") && std::path::Path::new("/run/deployment").exists() { return None }
     let mut run = argv(get("Exec")?);
     if run.is_empty() { return None }
     if get("Terminal") == Some("true") { run.splice(0..0, ["terminal".to_string(), "-e".into()]); }
-    let icon = match get("Icon") { Some("terminal") => i::TERMINAL, Some("settings") => i::SETTINGS, _ => i::APPS };
+    let icon = match get("Icon") { Some("terminal") => i::TERMINAL, Some("settings") => i::SETTINGS, Some("install") => i::HARD_DRIVE, _ => i::APPS };
     Some((item(icon, get("Name")?, get("Comment").unwrap_or("Application"), Act::Run(run), "Open"), get("Keywords").unwrap_or("").to_lowercase()))
 }
 /// Everything that needs the disk, gathered once each time the launcher opens.

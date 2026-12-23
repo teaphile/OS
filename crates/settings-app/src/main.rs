@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use ui::client::{self, sym, App, Ev, Id, Shape, Ui};
 use ui::{icons as ic, image::Image, text_width, Canvas, Face::*, Rect, C};
 
-const PAGES: [(&str, char); 5] = [("Hardware", ic::DEVELOPER_BOARD), ("Display", ic::DISPLAY_SETTINGS), ("Theme", ic::PALETTE), ("Keybinds", ic::KEYBOARD), ("System", ic::HISTORY)];
+const PAGES: [(&str, char); 6] = [("Hardware", ic::DEVELOPER_BOARD), ("Display", ic::DISPLAY_SETTINGS), ("Theme", ic::PALETTE), ("Keybinds", ic::KEYBOARD), ("System", ic::HISTORY), ("Install", ic::HARD_DRIVE)];
 const SCALES: [f32; 6] = [0.75, 1., 1.25, 1.5, 1.75, 2.];
 const KEYS: [(&str, &str); 10] = [("us", "English (US)"), ("gb", "English (UK)"), ("in", "Indian"), ("de", "German"), ("fr", "French"), ("es", "Spanish"), ("it", "Italian"), ("pt", "Portuguese"), ("ru,us", "Russian + US"), ("ara,us", "Arabic + US")];
 /// POSIX TZ strings: the sign is inverted (IST is UTC+5:30, written -5:30). Zones with daylight saving carry their rule.
@@ -18,11 +18,16 @@ const BINDS: [(&str, &[(&str, &str)]); 4] = [
     ("Workspaces", &[("Super + 1 … 9", "Go to a workspace"), ("Super + Shift + 1 … 9", "Send the window there"), ("Super + scroll", "Previous or next"), ("Super + Page Up / Down", "Previous or next"), ("Three-finger swipe", "Previous or next")]),
 ];
 #[derive(Clone, Debug, PartialEq)]
-enum Hit { Page(usize), Mode(u32, u32, u32), Scale(f32), Reduced, Layout(Layout), Keyboard(&'static str), Zone(&'static str), Clock, Wall(String), Theme(Mode), Rollback(String), PkgRollback(u32), Profile(PowerProfile) }
-enum Work { Comp(Box<CompState>), Hw(Box<HwSnapshot>), Net(NetStatus), Thumb(String, Image), Msg(String) }
+enum Hit { Page(usize), Mode(u32, u32, u32), Scale(f32), Reduced, Layout(Layout), Keyboard(&'static str), Zone(&'static str), Clock, Wall(String), Theme(Mode), Rollback(String), PkgRollback(u32), Profile(PowerProfile), Disk(String), Field(usize), Install, Rescan, Restart }
+enum Work { Comp(Box<CompState>), Hw(Box<HwSnapshot>), Net(NetStatus), Thumb(String, Image), Msg(String), Disks(Vec<InstallTarget>), Install(InstallState) }
 #[derive(Default)]
 struct Sys { live: bool, deployments: Vec<(String, bool, bool)>, gens: Vec<pkg::Generation>, cur: u32 }
-struct S { id: Id, page: usize, theme: Theme, comp: CompState, hw: HwSnapshot, net: NetStatus, sys: Sys, shell: serde_json::Value, walls: Vec<(String, Option<Image>)>, hits: Vec<(Rect, Hit)>, over: Option<Hit>, scroll: f32, max: f32, msg: Option<(String, Instant)>, armed: Option<(Hit, Instant)>, c_theme: Option<Lines>, tx: Sender<Work>, rx: Receiver<Work>, wake: (OwnedFd, OwnedFd), poll: Instant }
+#[derive(Default)]
+struct Inst { disks: Option<Vec<InstallTarget>>, st: InstallState, sel: String, pw: [String; 2], field: usize }
+impl Inst {
+    fn problem(&self) -> Option<&'static str> { if self.sel.is_empty() { Some("Choose a disk first.") } else if self.pw[0].chars().count() < 4 { Some("Choose a password of at least 4 characters.") } else if self.pw[0] != self.pw[1] { Some("The two passwords are not the same.") } else { None } }
+}
+struct S { inst: Inst, id: Id, page: usize, theme: Theme, comp: CompState, hw: HwSnapshot, net: NetStatus, sys: Sys, shell: serde_json::Value, walls: Vec<(String, Option<Image>)>, hits: Vec<(Rect, Hit)>, over: Option<Hit>, scroll: f32, max: f32, msg: Option<(String, Instant)>, armed: Option<(Hit, Instant)>, c_theme: Option<Lines>, tx: Sender<Work>, rx: Receiver<Work>, wake: (OwnedFd, OwnedFd), poll: Instant }
 
 fn c(v: u32) -> C { C::rgb(v) }
 fn home(p: &str) -> std::path::PathBuf { std::path::PathBuf::from(std::env::var("HOME").unwrap_or("/root".into())).join(p) }
@@ -46,7 +51,12 @@ impl S {
         self.poll = Instant::now() + Duration::from_secs(2);
         self.work(|| match request(paths::compositor(), &CompReq::State) { Ok(CompMsg::State(s)) => Some(Work::Comp(Box::new(s))), _ => None });
         if self.page == 0 { self.work(|| match request(paths::HW, &HwReq::Snapshot) { Ok(HwResp::Snapshot(s)) => Some(Work::Hw(s)), _ => None }); self.work(|| match request(paths::NET, &NetReq::Status) { Ok(NetResp::Status(s)) => Some(Work::Net(s)), _ => None }) }
+        if self.page == 5 && self.sys.live { if self.inst.st.running { self.poll = Instant::now() + Duration::from_millis(400) } self.work(|| match request(paths::HW, &HwReq::InstallStatus) { Ok(HwResp::Install(s)) => Some(Work::Install(s)), _ => None }); if self.inst.disks.is_none() { self.scan() } }
     }
+    fn scan(&mut self) { self.work(|| match request(paths::HW, &HwReq::Disks) { Ok(HwResp::Disks(d)) => Some(Work::Disks(d)), Ok(HwResp::Err { msg }) => Some(Work::Msg(msg)), Err(e) => Some(Work::Msg(e.to_string())), _ => None }) }
+    /// The Install page only exists in a live session.
+    fn pages(&self) -> usize { if self.sys.live { 6 } else { 5 } }
+    fn typing(&self) -> bool { self.page == 5 && self.sys.live && !self.inst.st.running && !self.inst.st.done }
     fn comp(&mut self, q: CompReq) { self.work(move || match request(paths::compositor(), &q) { Ok(CompMsg::Err { msg }) => Some(Work::Msg(msg)), Err(e) => Some(Work::Msg(e.to_string())), _ => match request(paths::compositor(), &CompReq::State) { Ok(CompMsg::State(s)) => Some(Work::Comp(Box::new(s))), _ => None } }) }
     fn set_theme(&mut self, q: ThemeReq) { self.work(move || match request(paths::theme(), &q) { Ok(ThemeResp::Err { msg }) => Some(Work::Msg(msg)), Err(e) => Some(Work::Msg(e.to_string())), _ => None }) }
     fn shell_conf(&mut self, k: &str, v: serde_json::Value) {
@@ -86,6 +96,12 @@ impl S {
             Hit::Wall(path) => self.set_theme(ThemeReq::SetWallpaper { path }),
             Hit::Theme(mode) => self.set_theme(ThemeReq::SetMode { mode }),
             Hit::Profile(profile) => { self.hw.profile = Some(profile); self.work(move || match request(paths::HW, &HwReq::SetProfile { profile }) { Ok(HwResp::Err { msg }) => Some(Work::Msg(msg)), _ => None }) }
+            Hit::Disk(d) => self.inst.sel = d, Hit::Field(i) => self.inst.field = i, Hit::Rescan => self.scan(),
+            Hit::Install => if let Some(m) = self.inst.problem() { self.msg = Some((m.into(), Instant::now())) } else if self.sure(&h) {
+                let (disk, password) = (self.inst.sel.clone(), self.inst.pw[0].clone()); self.inst.st = InstallState { running: true, step: "Starting".into(), ..Default::default() };
+                self.work(move || match request(paths::HW, &HwReq::Install { disk, password }) { Ok(HwResp::Ok) => None, Ok(HwResp::Err { msg }) => Some(Work::Install(InstallState { error: Some(msg), ..Default::default() })), Err(e) => Some(Work::Install(InstallState { error: Some(e.to_string()), ..Default::default() })), _ => None })
+            },
+            Hit::Restart => self.work(|| match request(paths::HW, &HwReq::Power { action: PowerAction::Reboot }) { Ok(HwResp::Err { msg }) => Some(Work::Msg(msg)), _ => None }),
             Hit::Rollback(id) => if self.sure(&h) { self.comp(CompReq::Spawn { argv: ["terminal", "-e", "/usr/bin/sh", "-c"].iter().map(|s| s.to_string()).chain([format!("sudo osctl rollback {id}; echo; echo 'Restart to use it. Press Enter to close.'; head -n 1 > /dev/null")]).collect() }) },
             Hit::PkgRollback(id) => if self.sure(&h) { self.comp(CompReq::Spawn { argv: ["terminal", "-e", "/usr/bin/sh", "-c"].iter().map(|s| s.to_string()).chain([format!("sudo pkg rollback {id}; echo; echo 'Press Enter to close.'; head -n 1 > /dev/null")]).collect() }) },
         }
@@ -172,9 +188,42 @@ impl S {
                     let mut x = r.x + r.w * 0.46; for (j, s) in k.split(" + ").enumerate() { if j > 0 { p.v.label(Rect::new(x, y, 14., 38.), "+", Regular, 12., c(p.t.on_surface_dim)); x += 13. } let w = text_width(s, Medium, 12.) + 18.; let q = Rect::new(x, y + 7., w, 24.); p.v.rrect(q, 8., c(p.t.surface_high)); p.v.stroke(q, 8., 1., c(p.t.outline).a(0.4)); p.v.text_center(q, s, Medium, 12., c(p.t.on_surface)); x += w + 5. }
                 }
             },
+            5 => {
+                let i = &self.inst; if !self.sys.live { p.note("Installing is only possible from the live medium."); return; }
+                if i.st.running || i.st.done {
+                    p.head(if i.st.done { "Ferrite is installed" } else { "Installing" }); let r = p.card(76.);
+                    p.v.label(Rect::new(r.x + 18., r.y + 14., r.w - 100., 20.), &i.st.step, Medium, 13.5, c(p.t.on_surface)); let k = format!("{}%", i.st.pct); p.v.text(r.right() - 18. - text_width(&k, Medium, 13.5), r.y + 16., &k, Medium, 13.5, c(p.t.on_surface_dim));
+                    let b = Rect::new(r.x + 18., r.y + 48., r.w - 36., 8.); p.v.rrect(b, 4., c(p.t.surface_high)); if i.st.pct > 0 { p.v.rrect(Rect { w: (b.w * i.st.pct.min(100) as f32 / 100.).max(8.), ..b }, 4., c(p.t.primary)) }
+                    if i.st.done { p.note("Restart now. The CD opens by itself; take out the CD or USB stick when the screen goes dark. If this live session comes back, it was still in. Sign in as \"user\" with the password you chose."); p.y += 6.; p.chips(vec![("Restart now".into(), true, Hit::Restart)]) } else { p.note("Keep the computer switched on. You can use other windows meanwhile.") }
+                    return
+                }
+                if let Some(e) = &i.st.error { let r = p.card(48.); p.v.rrect(r, 18., c(p.t.error)); p.v.label(Rect::new(r.x + 18., r.y, r.w - 36., r.h), &format!("Not installed: {e}"), Medium, 13., c(p.t.on_error)); }
+                if let Some(d) = i.disks.iter().flatten().find(|d| d.installed) { let r = p.card(56.); p.v.icon(r.x + 28., r.cy(), ic::CHECK, 21., c(p.t.primary)); p.v.label(Rect::new(r.x + 54., r.y + 9., r.w - 70., 20.), &format!("Ferrite is already installed on {}", d.dev), Medium, 13.5, c(p.t.on_surface)); p.v.label(Rect::new(r.x + 54., r.y + 29., r.w - 70., 17.), "To use it, take out the CD or USB stick and restart.", Regular, 12., c(p.t.on_surface_dim)); }
+                p.head("1. Choose the disk"); p.note("Everything on the chosen disk is erased, including other systems.");
+                match &i.disks {
+                    None => p.note("Looking for disks…"),
+                    Some(d) if d.is_empty() => p.note("No disk was found. In VirtualBox, add a virtual hard disk of 8 GB or more in Settings, Storage."),
+                    Some(d) => for d in d {
+                        let on = i.sel == d.dev; let r = p.card(56.); if on { p.v.stroke(r, 18., 2., c(p.t.primary)) } let dim = d.blocked.is_some(); let f = c(if dim { p.t.on_surface_dim } else { p.t.on_surface });
+                        p.v.icon(r.x + 28., r.cy(), ic::HARD_DRIVE, 21., c(if dim { p.t.on_surface_dim } else { p.t.primary })); p.v.label(Rect::new(r.x + 54., r.y + 9., r.w - 100., 20.), &format!("{}, {:.1} GB", d.model, d.bytes as f64 / 1e9), Medium, 13.5, f);
+                        p.v.label(Rect::new(r.x + 54., r.y + 29., r.w - 100., 17.), &format!("{}{}{}", d.dev, if d.removable { ", removable" } else { "" }, d.blocked.as_ref().map(|b| format!(", {b}")).unwrap_or_default()), Regular, 12., c(p.t.on_surface_dim));
+                        if on { p.v.icon(r.right() - 28., r.cy(), ic::CHECK, 20., c(p.t.primary)) } if !dim { p.hits.push((r, Hit::Disk(d.dev.clone()))) }
+                    }
+                }
+                p.chips(vec![("Look again".into(), false, Hit::Rescan)]);
+                p.head("2. Choose a password"); let w = (p.w - 10.) / 2.;
+                for (k, n) in ["Password", "Password again"].iter().enumerate() {
+                    let r = Rect::new(p.x + k as f32 * (w + 10.), p.y, w, 46.); p.v.rrect(r, 14., c(p.t.surface_container)); let on = i.field == k; p.v.stroke(r, 14., if on { 2. } else { 1. }, c(if on { p.t.primary } else { p.t.outline }));
+                    let l = i.pw[k].chars().count(); if l == 0 { p.v.label(Rect::new(r.x + 16., r.y, r.w - 30., r.h), n, Regular, 13., c(p.t.on_surface_dim)); }
+                    let fit = l.min(((r.w - 40.) / 13.) as usize); for q in 0..fit { p.v.circle(r.x + 21. + q as f32 * 13., r.cy(), 4., c(p.t.on_surface)) } if on && l > 0 { p.v.rrect(Rect::new(r.x + 18. + fit as f32 * 13., r.y + 14., 2., 18.), 1., c(p.t.primary)) } p.hits.push((r, Hit::Field(k)))
+                }
+                p.y += 54.; p.note("The password is for the user \"user\", for unlocking the screen and for sudo.");
+                p.head("3. Install"); let ok = i.problem().is_none(); let sure = p.armed == Some(Hit::Install); let t = if sure { format!("Click again to erase {}", i.sel) } else { "Erase the disk and install".into() };
+                p.chips(vec![(t, ok, Hit::Install)]); if let Some(m) = i.problem() { p.note(m) }
+            }
             _ => {
                 p.head("System versions");
-                if self.sys.live { p.note("This is a live session. Versions and rollback are available on an installed system.") }
+                if self.sys.live { p.note("This is a live session: changes are lost at power off. Open Install to put the system on a disk; versions and rollback are available there.") }
                 else { for (id, booted, cur) in &self.sys.deployments { p.restore(id, if *cur && !booted { "Starts at the next boot" } else if *booted { "Running now" } else { "Kept for rollback" }, if *booted && *cur { Some("Current") } else if *cur { Some("Next boot") } else { None }, Some(Hit::Rollback(id.clone()))) } p.note("Your files in /home are shared by every version and are not changed by a rollback. A new version that fails to reach the desktop three times is rolled back automatically.") }
                 p.head("Package history");
                 if self.sys.gens.is_empty() { p.note("No packages have been installed.") }
@@ -189,7 +238,9 @@ impl App for S {
     fn ready(&mut self, ui: &mut Ui, fd: RawFd) {
         if fd == self.wake.0.as_raw_fd() {
             let mut b = [0u8; 64]; unsafe { libc::read(fd, b.as_mut_ptr() as *mut _, 64) };
-            while let Ok(w) = self.rx.try_recv() { match w { Work::Comp(s) => self.comp = *s, Work::Hw(h) => self.hw = *h, Work::Net(n) => self.net = n, Work::Thumb(p, i) => if let Some(w) = self.walls.iter_mut().find(|w| w.0 == p) { w.1 = Some(i) }, Work::Msg(m) => self.msg = Some((m, Instant::now())) } }
+            while let Ok(w) = self.rx.try_recv() { match w { Work::Comp(s) => self.comp = *s, Work::Hw(h) => self.hw = *h, Work::Net(n) => self.net = n, Work::Thumb(p, i) => if let Some(w) = self.walls.iter_mut().find(|w| w.0 == p) { w.1 = Some(i) }, Work::Msg(m) => self.msg = Some((m, Instant::now())),
+                Work::Install(i) => { if i.running != self.inst.st.running { self.scroll = 0.; self.poll = Instant::now() } if i.error.is_some() && self.inst.st.running { self.scan() } if i.done { self.inst.pw = Default::default() } self.inst.st = i }
+                Work::Disks(d) => { let free: Vec<_> = d.iter().filter(|d| d.blocked.is_none()).collect(); if !free.iter().any(|d| d.dev == self.inst.sel) { self.inst.sel = match &free[..] { [one] => one.dev.clone(), _ => String::new() } } self.inst.disks = Some(d) } } }
         } else if let Some(l) = &mut self.c_theme { let v: Vec<ThemeResp> = l.read(); if l.closed { self.c_theme = None } for t in v { if let ThemeResp::Theme(t) = t { self.theme = *t } } }
         ui.redraw(self.id)
     }
@@ -208,9 +259,12 @@ impl App for S {
             Ev::Leave => self.over = None,
             Ev::Button { button: 0x110, down: true, x, y, .. } => if let Some(h) = self.hits.iter().rev().find(|(r, _)| r.has(x, y)).map(|h| h.1.clone()) { self.click(h) },
             Ev::Scroll { dy, .. } => self.scroll = (self.scroll + dy * 3.).clamp(0., self.max),
-            Ev::Key { sym: s, mods, .. } => match s {
-                sym::KEY_Tab | sym::KEY_Page_Down if mods.ctrl => self.go((self.page + 1) % 5), sym::KEY_ISO_Left_Tab | sym::KEY_Page_Up if mods.ctrl => self.go((self.page + 4) % 5),
+            Ev::Key { sym: s, mods, text, .. } => match s {
+                sym::KEY_Tab | sym::KEY_Page_Down if mods.ctrl => self.go((self.page + 1) % self.pages()), sym::KEY_ISO_Left_Tab | sym::KEY_Page_Up if mods.ctrl => self.go((self.page + self.pages() - 1) % self.pages()),
                 sym::KEY_Down => self.scroll = (self.scroll + 60.).min(self.max), sym::KEY_Up => self.scroll = (self.scroll - 60.).max(0.), sym::KEY_Page_Down => self.scroll = (self.scroll + 400.).min(self.max), sym::KEY_Page_Up => self.scroll = (self.scroll - 400.).max(0.),
+                sym::KEY_Tab | sym::KEY_ISO_Left_Tab if self.typing() => self.inst.field ^= 1, sym::KEY_Return | sym::KEY_KP_Enter if self.typing() => if self.inst.field == 0 { self.inst.field = 1 } else { self.click(Hit::Install) },
+                sym::KEY_BackSpace if self.typing() => { let f = self.inst.field; if mods.ctrl { self.inst.pw[f].clear() } else { self.inst.pw[f].pop(); } }
+                _ if self.typing() && !mods.ctrl && !text.is_empty() => { let f = self.inst.field; if self.inst.pw[f].len() < 128 { self.inst.pw[f].extend(text.chars().filter(|c| !c.is_control())) } }
                 sym::KEY_1..=sym::KEY_5 => self.go((s - sym::KEY_1) as usize), _ => return,
             },
             Ev::Resized => {}
@@ -224,7 +278,7 @@ impl App for S {
         let slim = w < 620.; let nav = if slim { 68. } else { 196. };
         let mut hits = vec![];
         v.rrect(Rect::new(10., 10., nav - 10., h - 20.), 18., c(t.surface_container));
-        for (i, (n, ico)) in PAGES.iter().enumerate() {
+        for (i, (n, ico)) in PAGES.iter().take(self.pages()).enumerate() {
             let r = Rect::new(18., 18. + i as f32 * 48., nav - 26., 42.); let on = i == self.page;
             if on { v.rrect(r, 21., c(t.primary_container)) } else if self.over == Some(Hit::Page(i)) { v.rrect(r, 21., c(t.surface_high)) }
             let f = c(if on { t.on_primary_container } else { t.on_surface }); v.icon(if slim { r.cx() } else { r.x + 24. }, r.cy(), *ico, 20., f); if !slim { v.label(Rect::new(r.x + 46., r.y, r.w - 50., r.h), n, if on { Semi } else { Medium }, 13.5, f); } hits.push((r, Hit::Page(i)))
@@ -254,7 +308,7 @@ fn run(page: usize) -> Result<(), String> {
     let wake = unsafe { (OwnedFd::from_raw_fd(p[0]), OwnedFd::from_raw_fd(p[1])) };
     let theme = match request(paths::theme(), &ThemeReq::Get) { Ok(ThemeResp::Theme(t)) => *t, _ => theme_engine::fallback() };
     let shell = std::fs::read(home(".config/os/shell.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    let mut s = S { id, page, theme, comp: CompState::default(), hw: HwSnapshot::default(), net: NetStatus::default(), sys: Sys::default(), shell, walls: vec![], hits: vec![], over: None, scroll: 0., max: 0., msg: None, armed: None, c_theme: None, tx, rx, wake, poll: Instant::now() };
+    let mut s = S { inst: Inst::default(), id, page, theme, comp: CompState::default(), hw: HwSnapshot::default(), net: NetStatus::default(), sys: system(), shell, walls: vec![], hits: vec![], over: None, scroll: 0., max: 0., msg: None, armed: None, c_theme: None, tx, rx, wake, poll: Instant::now() };
     s.go(page);
     client::run(ui, q, &mut s)
 }

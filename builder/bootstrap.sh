@@ -52,6 +52,10 @@ while read -r n r ref h; do gh_src "$n" "$r" "$ref" "$h"; done < "$ROOT/builder/
 [ -f "$HOST/lib/libelf.a" ] || ( cd "$SRC/libelf" && make -j"$JOBS" CC="gcc -I$HOST/include" libelf.a >/dev/null && cp libelf.a "$HOST/lib/" && cp -r include/. "$HOST/include/" )
 [ -x "$HOST/bin/mksquashfs" ] || ( cd "$SRC/squashfs-tools/squashfs-tools" && make -j"$JOBS" GZIP_SUPPORT=1 ZSTD_SUPPORT=1 XATTR_SUPPORT=0 EXTRA_CFLAGS="-I$HOST/include" EXTRA_LDFLAGS="-L$HOST/lib" >/dev/null 2>&1 && cp mksquashfs unsquashfs "$HOST/bin/" )
 [ -x "$HOST/bin/mke2fs" ] || ( cd "$SRC/e2fsprogs" && mkdir -p b && cd b && ../configure --disable-nls --disable-fuse2fs --without-libarchive -q >/dev/null 2>&1 && make -j"$JOBS" libs >/dev/null 2>&1 && make -j"$JOBS" -C misc mke2fs >/dev/null 2>&1 && make -C e2fsck e2fsck >/dev/null 2>&1; make -C debugfs debugfs >/dev/null 2>&1; cp misc/mke2fs e2fsck/e2fsck debugfs/debugfs "$HOST/bin/" )
+# The same two tools, static, for the installer inside the image.
+mkdir -p "$HOST/static"
+[ -x "$HOST/static/mke2fs" ] || ( cd "$SRC/e2fsprogs" && rm -rf bs && mkdir bs && cd bs && CC=muslcc AR=muslar RANLIB="muslar s" CFLAGS="-Os -march=x86_64" LDFLAGS=-static ../configure --disable-nls --disable-fuse2fs --without-libarchive --disable-tls -q >configure.log 2>&1 && make -j"$JOBS" libs >make.log 2>&1 && make -j"$JOBS" -C misc mke2fs >>make.log 2>&1 && strip -o "$HOST/static/mke2fs" misc/mke2fs ) || die "static mke2fs"
+[ -x "$HOST/static/limine" ] || muslcc -Os -march=x86_64 -static -s -o "$HOST/static/limine" "$SRC/limine/limine.c" || die "static limine"
 [ -x "$HOST/bin/limine" ] || gcc -O2 -o "$HOST/bin/limine" "$SRC/limine/limine.c"
 
 say "4/6 Static musl libxkbcommon + keyboard data"
