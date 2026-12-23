@@ -1,6 +1,9 @@
 /build/
 /target/
-/release/
+/release/*
 *.iso
 *.qcow2
 __pycache__/
+# The downloadable live ISO is kept in Git on purpose.
+!/release/ferrite-0.1.0-x86_64.iso
+!/release/SHA256SUMS
