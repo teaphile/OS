@@ -1,0 +1,13 @@
+[package]
+name = "settings-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+common-ipc.workspace = true
+theme-engine.workspace = true
+pkg.workspace = true
+ui = { workspace = true, features = ["client"] }
+serde_json.workspace = true
+libc.workspace = true

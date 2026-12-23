@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Comment=Command line
+Exec=terminal
+Icon=terminal
+Keywords=shell;console;command;

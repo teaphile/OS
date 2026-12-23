@@ -1,0 +1,10 @@
+[package]
+name = "netd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+libc.workspace = true
+common-ipc.workspace = true
+serde_json.workspace = true

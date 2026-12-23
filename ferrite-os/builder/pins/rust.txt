@@ -1,0 +1,6 @@
+rustc-1.88.0-x86_64-unknown-linux-gnu 1.88.0 51d7773f06394088baf08a2d6a172982d49b274710bf3efbd69e304bf8982500 rustc
+cargo-1.88.0-x86_64-unknown-linux-gnu 0.89.0 f22ccd700bd6549bcc777a331d126232d642136e67a1073ba289616863cd9fb3 cargo
+rust-std-1.88.0-x86_64-unknown-linux-gnu 1.88.0 431763d8cc3bf88e3e01090d1c68f08873ec74ee0c3dbb591ec949b5cdfea5ea rust-std-x86_64-unknown-linux-gnu
+rust-std-1.88.0-x86_64-unknown-linux-musl 1.88.0 1bdca4faed16520a85a94cabe4907c55ceb8c7e8c7aa15ab0be346fed2750e28 rust-std-x86_64-unknown-linux-musl
+rustfmt-1.88.0-x86_64-unknown-linux-gnu 1.8.0 a76786c35cf00098ffb5fc1b5721b52e28087da84b72a59c0b5fc0ede4b46b27 rustfmt-preview
+clippy-1.88.0-x86_64-unknown-linux-gnu 0.1.88 1bed69822b56bda22cc0c877c3ce88131f951724773868bcd2ddd8a6bb598b35 clippy-preview

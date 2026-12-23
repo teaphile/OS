@@ -1,0 +1,22 @@
+[package]
+name = "ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["client"]
+client = ["dep:wayland-client", "dep:wayland-protocols", "dep:wayland-protocols-wlr", "dep:xkbcommon"]
+
+[dependencies]
+common-ipc.workspace = true
+libc.workspace = true
+tiny-skia.workspace = true
+ab_glyph.workspace = true
+jpeg-decoder.workspace = true
+png.workspace = true
+serde_json.workspace = true
+wayland-client = { workspace = true, optional = true }
+wayland-protocols = { workspace = true, optional = true }
+wayland-protocols-wlr = { workspace = true, optional = true }
+xkbcommon = { workspace = true, optional = true }

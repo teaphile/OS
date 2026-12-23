@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Comment=Hardware, display, theme and updates
+Exec=settings-app
+Icon=settings
+Keywords=preferences;control;system;hardware;rollback;keybinds;

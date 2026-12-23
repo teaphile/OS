@@ -1,0 +1,1 @@
+{ "name": "theme-engine", "exec": ["/usr/lib/os/theme-engine"], "user": "user", "ready": "notify", "memory_high_mb": 96 }

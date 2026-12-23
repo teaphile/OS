@@ -1,0 +1,1 @@
+{ "name": "shell", "exec": ["/usr/lib/os/shell"], "user": "user", "after": ["compositor", "theme-engine"], "ready": "notify", "env": { "WAYLAND_DISPLAY": "wayland-0" }, "cpu_weight": 300, "oom_score_adj": -200 }

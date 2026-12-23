@@ -1,0 +1,1 @@
+{ "name": "hwctl", "exec": ["/usr/lib/os/hwctl"], "ready": "notify", "memory_high_mb": 32 }
