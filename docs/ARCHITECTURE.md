@@ -6,7 +6,7 @@ Ferrite is an immutable system image (squashfs) with a writable overlay, a small
 Limine (BIOS or UEFI) → Linux 6.18.70, all drivers built in → `initramfs-init` → `os-init` (PID 1) → services.
 
 - **Live ISO:** `live/root.squashfs` on the medium, changes in tmpfs.
-- **Installed disk:** GPT with BIOS boot partition, ESP, and an ext4 partition `OS_STATE` that holds `deployments/<id>/{root.squashfs,upper}`, shared `home` and `var`, and the `current` and `previous` links.
+- **Installed disk:** GPT with BIOS boot partition, ESP, and an ext4 partition labelled `OS_STATE` (prebuilt image) or `OS_` plus eight random digits (installer) that holds `deployments/<id>/{root.squashfs,upper}`, shared `home` and `var`, and the `current` and `previous` links.
 - **Menu:** normal, safe graphics (firmware framebuffer only), previous deployment (disk only), recovery shell.
 
 ## Processes

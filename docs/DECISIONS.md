@@ -10,3 +10,4 @@
 8. **Vendored crates come from GitHub**, mostly GrapheneOS's AOSP mirror, because crates.io was unreachable. Refs and SHA-256 values are in `builder/pins/crates.txt`; the hashes were recorded at first download, not checked against crates.io.
 9. **Rust 1.88.0 from npm `@rustbin`.** rustc, cargo and the gnu std matched an independent hash list. The musl std, rustfmt and clippy were checked only against npm's own integrity value.
 10. **Baseline x86-64-v1.** No `target-cpu` flag anywhere; gates run on QEMU's `qemu64` CPU.
+11. **The installer is part of `osctl`** and runs as root under `hwctl`; the window only sends the disk and password. It writes GPT and FAT32 itself and uses static `mke2fs` and `limine`. Each installation gets its own file system label, so two Ferrite disks in one computer do not mix. The copy is read back from the disk and compared before it reports success.

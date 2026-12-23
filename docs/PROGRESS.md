@@ -4,10 +4,12 @@ Results from 2026-12-23, all gates on one build. Host: 2 vCPU, no `/dev/kvm`, so
 
 | Gate | Result |
 |---|---|
-| Unit tests (`cargo test --workspace`) | 49 passed |
+| Unit tests (`cargo test --workspace`) | 51 passed |
 | `tests/test_boot_bios.sh` | 12/12: ISO, SATA disk, virtio disk |
 | `tests/test_boot_uefi.sh` | 19/19: ISO, NVMe disk, packages, update, rollback, automatic rollback |
 | `tests/test_gui_software.sh` | 26/26: desktop, five settings pages, lock, three adapters, safe graphics, 512 MiB |
+| `tests/test_install.sh` | 22/22: installed through the window (BIOS) and `osctl` (UEFI), restart into the disk, new password, file system check |
+| VirtualBox 7.2.24 on GitHub Actions | Desktop, launcher and terminal with VMSVGA, VBoxVGA, VBoxSVGA and EFI; install, restart and unlock under BIOS and EFI (screenshots checked) |
 | `tests/test_gui_virgl.sh` | **Skipped** (exit 77): this QEMU has no virgl device |
 
 | Target | Measured | Verdict |
@@ -23,3 +25,5 @@ Results from 2026-12-23, all gates on one build. Host: 2 vCPU, no `/dev/kvm`, so
 - The first package install could not be rolled back.
 - `head -n 1` waited for a second line; `head -c` was ignored and could read forever.
 - `os-init` split each kernel log message into several records.
+- VirtualBox machines had no sound and no USB 1.1: the kernel lacked the AC97 and OHCI drivers.
+- After an installation the CD tray command was lost when the machine restarted at once; the restart now waits a second.
