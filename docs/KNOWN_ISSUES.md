@@ -12,7 +12,7 @@
 - **Real hardware.** Everything ran in QEMU without KVM.
 - **virgl.** `tests/test_gui_virgl.sh` exits 77 (skipped). With virgl present it would fail, because it requires tier 1 or 2.
 - **Laptop features** (suspend, lid, battery, backlight, touchpad gestures), sound, and boot from SATA/NVMe at real speed.
-- **A complete build from an empty `build/` directory** in one go. Each stage has run, some after fixes to earlier stages.
+- **VirtualBox and VMware themselves.** A VirtualBox-like PC (i440FX, IDE CD drive, E1000 network) works in QEMU, but their display adapters could not be tested.
 
 ## Defects and risks
 - **Updates replace the root image only.** The kernel and initramfs on the ESP are not updated by `osctl update`.
