@@ -1,4 +1,5 @@
 //! osctl: one command for the whole system.
+mod install;
 use common_ipc::*;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,11 +26,14 @@ fn main() {
         ["windows"] => comp(CompReq::State).map(|r| println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default())), ["metrics"] => comp(CompReq::Metrics).map(|r| println!("{}", serde_json::to_string(&r).unwrap_or_default())),
         ["workspace", n] => num(n).and_then(|n| comp(CompReq::Workspace { index: (n as usize).max(1) - 1 })).map(|_| ()), ["screenshot", p] => comp(CompReq::Screenshot { path: std::path::absolute(p).map(|p| p.to_string_lossy().into()).unwrap_or(p.into()) }).map(|_| ()),
         ["layout", l] => match l { "bsp" => Ok(Layout::Bsp), "master" => Ok(Layout::Master), "scroll" => Ok(Layout::Scroll), _ => Err("bsp | master | scroll".to_string()) }.and_then(|layout| comp(CompReq::SetLayout { layout })).map(|_| ()),
+        ["hw", j] => e("request", serde_json::from_str::<HwReq>(j)).and_then(hw).map(|r| println!("{}", serde_json::to_string(&r).unwrap_or_default())),
         ["comp", j] => e("request", serde_json::from_str::<CompReq>(j)).and_then(comp).map(|r| println!("{}", serde_json::to_string(&r).unwrap_or_default())),
         ["notify", t, ref b @ ..] => e("shell", request::<_, ShellResp>(paths::shell(), &ShellReq::Notify { app: "osctl".into(), title: t.into(), body: b.join(" "), urgent: false })).map(|_| ()),
         ["lock"] => comp(CompReq::Action { action: ShellAction::Lock }).map(|_| ()), ["passwd"] => passwd(None), ["passwd", u] => passwd(Some(u)),
         ["deployments"] => deployments(), ["update", img] => update(Path::new(img)), ["rollback"] => rollback(None), ["rollback", id] => rollback(Some(id)),
-        _ => { println!("osctl status|doctor|hw|net [--json]\n      start|stop|restart|logs SERVICE\n      theme [dark|light|auto|IMAGE]   layout bsp|master|scroll   workspace N\n      windows|metrics|screenshot FILE|notify TITLE [TEXT]|lock\n      brightness|volume PCT   profile performance|balanced|power-saver\n      deployments|update ROOT.squashfs|rollback [ID]   passwd [USER]\n      suspend|reboot|poweroff"); exit(if s.is_empty() { 0 } else { 2 }) }
+        ["disks"] => { let d = install::disks(); if json { println!("{}", serde_json::json!(d)) } else { for x in d { println!("{:<14}{:>8.1} GB  {}{}", x.dev, x.bytes as f64 / 1e9, x.model, x.blocked.map(|b| format!("  ({b})")).unwrap_or_default()) } } Ok(()) }
+        ["install", d] => install_cmd(d), ["install", d, "--password-stdin"] => { let mut s = String::new(); e("password", std::io::stdin().read_line(&mut s)).and_then(|_| install::install(d, s.trim_end_matches(['\n', '\r']))) }
+        _ => { println!("osctl status|doctor|hw|net [--json]\n      start|stop|restart|logs SERVICE\n      theme [dark|light|auto|IMAGE]   layout bsp|master|scroll   workspace N\n      windows|metrics|screenshot FILE|notify TITLE [TEXT]|lock\n      brightness|volume PCT   profile performance|balanced|power-saver\n      deployments|update ROOT.squashfs|rollback [ID]   passwd [USER]\n      disks|install DISK   (from the live medium)\n      suspend|reboot|poweroff"); exit(if s.is_empty() { 0 } else { 2 }) }
     };
     if let Err(m) = r { eprintln!("osctl: {m}"); exit(1) }
 }
@@ -56,14 +60,36 @@ fn doctor(json: bool) -> R {
     let bad = v.iter().any(|x| !x.1); if json { println!("{}", serde_json::json!(v)) } else { for (n, ok, d) in &v { println!("{:<5}{n:<12} {d}", if *ok { "ok" } else { "FAIL" }) } } if bad { exit(1) } Ok(())
 }
 
+/// Ask twice without echo.
+fn new_password(user: &str) -> Result<String, String> {
+    let ask = |p: &str| -> Result<String, String> {
+        eprint!("{p}: "); let mut t: libc::termios = unsafe { std::mem::zeroed() }; let tty = unsafe { libc::tcgetattr(0, &mut t) } == 0; let old = t; t.c_lflag &= !libc::ECHO;
+        if tty { unsafe { libc::tcsetattr(0, libc::TCSAFLUSH, &t) }; }
+        let mut s = String::new(); let r = std::io::stdin().read_line(&mut s);
+        if tty { unsafe { libc::tcsetattr(0, libc::TCSAFLUSH, &old) }; }
+        eprintln!(); e("password", r)?; Ok(s.trim_end_matches(['\n', '\r']).to_string())
+    };
+    let p = ask(&format!("New password for {user}"))?; if p.chars().count() < 4 { return Err("at least 4 characters".into()) } if ask("Again")? != p { return Err("passwords differ".into()) } Ok(p)
+}
+/// Copy a shadow file with one user's hash replaced. The new file appears atomically.
+fn set_password(from: &Path, to: &Path, user: &str, p: &str) -> R {
+    use std::io::Write; use std::os::unix::fs::OpenOptionsExt;
+    let mut r = [0u8; 12]; unsafe { libc::getrandom(r.as_mut_ptr() as *mut _, 12, 0) };
+    let salt: String = r.iter().map(|b| b"./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"[(b & 63) as usize] as char).collect(); let h = shadow::sha512_crypt(p.as_bytes(), &salt, 50_000, true);
+    let s = e("shadow", fs::read_to_string(from))?; let mut hit = false;
+    let n: String = s.lines().map(|l| { let mut f: Vec<&str> = l.split(':').collect(); if f[0] == user && f.len() > 1 { hit = true; f[1] = &h } f.join(":") + "\n" }).collect(); if !hit { return Err(format!("no user {user}")) }
+    let t = to.with_file_name(".shadow.new"); let mut f = e("shadow", fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&t))?; e("shadow", f.write_all(n.as_bytes()).and_then(|_| f.sync_all()).and_then(|_| fs::rename(&t, to)))
+}
 fn passwd(user: Option<&str>) -> R {
     if unsafe { libc::getuid() } != 0 { return Err("changing passwords needs root: sudo osctl passwd".into()) }
     let user = user.map(String::from).or_else(|| std::env::var("SUDO_USER").ok()).unwrap_or("user".into());
-    let ask = |p: &str| -> Result<String, String> { eprint!("{p}: "); let mut t: libc::termios = unsafe { std::mem::zeroed() }; let tty = unsafe { libc::tcgetattr(0, &mut t) } == 0; let old = t; t.c_lflag &= !libc::ECHO; if tty { unsafe { libc::tcsetattr(0, libc::TCSAFLUSH, &t) }; } let mut s = String::new(); let r = std::io::stdin().read_line(&mut s); if tty { unsafe { libc::tcsetattr(0, libc::TCSAFLUSH, &old) }; } eprintln!(); e("read", r)?; Ok(s.trim_end_matches('\n').into()) };
-    let p = ask(&format!("New password for {user}"))?; if p.len() < 4 { return Err("at least 4 characters".into()) } if ask("Again")? != p { return Err("passwords differ".into()) }
-    let mut r = [0u8; 12]; unsafe { libc::getrandom(r.as_mut_ptr() as *mut _, 12, 0) }; let salt: String = r.iter().map(|b| b"./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"[(b & 63) as usize] as char).collect(); let h = shadow::sha512_crypt(p.as_bytes(), &salt, 50_000, true);
-    let s = e("/etc/shadow", fs::read_to_string("/etc/shadow"))?; let mut hit = false; let n: String = s.lines().map(|l| { let mut f: Vec<&str> = l.split(':').collect(); if f[0] == user && f.len() > 1 { hit = true; f[1] = &h } f.join(":") + "\n" }).collect(); if !hit { return Err(format!("no user {user}")) }
-    use std::os::unix::fs::OpenOptionsExt; use std::io::Write; let mut f = e("/etc/shadow", fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open("/etc/.shadow.new"))?; e("/etc/shadow", f.write_all(n.as_bytes()).and_then(|_| f.sync_all()).and_then(|_| fs::rename("/etc/.shadow.new", "/etc/shadow")))?; println!("password updated"); Ok(())
+    let p = new_password(&user)?; set_password(Path::new("/etc/shadow"), Path::new("/etc/shadow"), &user, &p)?; println!("password updated"); Ok(())
+}
+fn install_cmd(d: &str) -> R {
+    let t = install::disks().into_iter().find(|x| x.dev == d).ok_or(format!("{d} is not a disk; see osctl disks"))?;
+    println!("This erases everything on {} ({}, {:.1} GB).", t.dev, t.model, t.bytes as f64 / 1e9); eprint!("Type erase to continue: ");
+    let mut s = String::new(); e("input", std::io::stdin().read_line(&mut s))?; if s.trim() != "erase" { return Err("cancelled, nothing was changed".into()) }
+    let p = new_password("user")?; install::install(d, &p)?; println!("Remove the installation medium and restart."); Ok(())
 }
 
 // ---- system deployments (installed systems only)

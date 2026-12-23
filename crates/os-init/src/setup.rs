@@ -3,7 +3,7 @@ use crate::klog;
 use std::ffi::CString;
 use std::fs;
 use std::io::{Seek, SeekFrom, Write};
-use std::os::unix::fs::{chown, PermissionsExt};
+use std::os::unix::fs::{chown, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
 fn c(s: &str) -> CString { CString::new(s).unwrap_or_default() }
@@ -92,6 +92,23 @@ pub fn boot_succeeded() {
     if Path::new(p).exists() { let _ = fs::remove_file(p); unsafe { libc::sync() }; klog("deployment confirmed good") }
 }
 
+/// After an installation, open the CD tray so that the next start uses the disk. The medium is still mounted, so the
+/// ordinary eject call refuses; send the SCSI commands instead. Our own pages are locked in memory first.
+fn eject() {
+    use std::os::fd::AsRawFd;
+    #[repr(C)] struct SgIo { id: i32, dir: i32, cmd_len: u8, mx_sb: u8, iov: u16, len: u32, data: usize, cmd: usize, sb: usize, timeout: u32, flags: u32, pack: i32, usr: usize, status: [u8; 4], host: u16, driver: u16, resid: i32, dur: u32, info: u32 }
+    unsafe { libc::mlockall(libc::MCL_CURRENT) };
+    for n in fs::read_dir("/sys/block").into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with("sr")) {
+        let Ok(f) = fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(format!("/dev/{n}")) else { klog(&format!("eject {n}: cannot open")); continue };
+        for cdb in [[0x1eu8, 0, 0, 0, 0, 0], [0x1b, 0, 0, 0, 2, 0]] { // allow removal, open tray
+            let mut sb = [0u8; 32]; let mut h: SgIo = unsafe { std::mem::zeroed() };
+            h.id = 'S' as i32; h.dir = -1; h.cmd_len = 6; h.mx_sb = 32; h.cmd = cdb.as_ptr() as usize; h.sb = sb.as_mut_ptr() as usize; h.timeout = 5000;
+            let r = unsafe { libc::ioctl(f.as_raw_fd(), 0x2285 as _, &mut h) };
+            if r != 0 || h.info & 1 != 0 { klog(&format!("eject {n}: {} status {:?} host {} sense {:02x?}", std::io::Error::last_os_error(), h.status, h.host, &sb[..14])) }
+        }
+    }
+}
+
 pub fn finish(how: libc::c_int) -> ! {
     let mut seed = [0u8; 512];
     if unsafe { libc::getrandom(seed.as_mut_ptr() as *mut _, 512, 0) } == 512 && fs::write("/var/lib/random-seed", seed).is_ok() { let _ = fs::set_permissions("/var/lib/random-seed", fs::Permissions::from_mode(0o600)); }
@@ -106,6 +123,7 @@ pub fn finish(how: libc::c_int) -> ! {
         libc::mount(std::ptr::null(), c("/").as_ptr(), std::ptr::null(), libc::MS_REMOUNT | libc::MS_RDONLY, std::ptr::null());
         if libc::mount(std::ptr::null(), c("/run/state").as_ptr(), std::ptr::null(), libc::MS_REMOUNT | libc::MS_RDONLY, std::ptr::null()) != 0 && Path::new("/run/state").exists() { klog("state filesystem still busy at shutdown"); }
         libc::sync();
+        if Path::new("/run/installed").exists() { eject(); std::thread::sleep(std::time::Duration::from_secs(1)) /* let the tray move */ }
         klog(if how == libc::RB_POWER_OFF { "power off" } else { "restart" });
         libc::reboot(how);
     }

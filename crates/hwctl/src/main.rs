@@ -7,10 +7,10 @@ use std::os::fd::AsRawFd;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-struct St { sampler: Sampler, profile: Option<PowerProfile>, lid: Option<bool>, auth_block: Option<Instant>, fails: u32 }
+struct St { sampler: Sampler, profile: Option<PowerProfile>, lid: Option<bool>, auth_block: Option<Instant>, fails: u32, install: InstallState }
 
 fn main() -> io::Result<()> {
-    let st = Arc::new(Mutex::new(St { sampler: Sampler::default(), profile: None, lid: None, auth_block: None, fails: 0 }));
+    let st = Arc::new(Mutex::new(St { sampler: Sampler::default(), profile: None, lid: None, auth_block: None, fails: 0, install: InstallState::default() }));
     if profiles_supported() && set_profile(PowerProfile::Balanced).is_ok() { if let Ok(mut s) = st.lock() { s.profile = Some(PowerProfile::Balanced) } }
     if let Ok(m) = Mixer::open() { let _ = m.set_mute(false); if m.volume() == Some(0) { let _ = m.set_volume(60); } }
     let l = listen(paths::HW, 0o666)?;
@@ -32,6 +32,9 @@ fn main() -> io::Result<()> {
             HwReq::SetMute { mute } => r(Mixer::open().and_then(|m| m.set_mute(mute))),
             HwReq::SetProfile { profile } => { let e = set_profile(profile); if e.is_ok() { if let Ok(mut s) = st.lock() { s.profile = Some(profile) } } r(e) }
             HwReq::Power { action } => power(action),
+            HwReq::Disks => match std::process::Command::new("/usr/bin/osctl").args(["disks", "--json"]).output().ok().and_then(|o| serde_json::from_slice(&o.stdout).ok()) { Some(d) => HwResp::Disks(d), None => HwResp::Err { msg: "cannot list disks".into() } },
+            HwReq::InstallStatus => match st.lock() { Ok(s) => HwResp::Install(s.install.clone()), Err(_) => HwResp::Err { msg: "poisoned".into() } },
+            HwReq::Install { disk, password } => install(&st, disk, password),
             HwReq::Auth { user, password } => {
                 let blocked = st.lock().ok().and_then(|s| s.auth_block).is_some_and(|t| t > Instant::now());
                 let ok = !blocked && shadow::verify_user(&user, &password);
@@ -44,6 +47,24 @@ fn main() -> io::Result<()> {
     Ok(())
 }
 fn snap(st: &Mutex<St>) -> HwResp { match st.lock() { Ok(s) => HwResp::Snapshot(Box::new(s.sampler.snapshot(s.profile))), Err(_) => HwResp::Err { msg: "poisoned".into() } } }
+/// Run the installer as a child and turn its output into progress. osctl itself refuses outside a live session.
+fn install(st: &Arc<Mutex<St>>, disk: String, password: String) -> HwResp {
+    use std::io::{BufRead, Write}; use std::process::{Command, Stdio};
+    let Ok(mut s) = st.lock() else { return HwResp::Err { msg: "poisoned".into() } };
+    if s.install.running { return HwResp::Err { msg: "an installation is already running".into() } }
+    if password.contains('\n') { return HwResp::Err { msg: "the password contains a line break".into() } }
+    let mut c = match Command::new("/usr/bin/osctl").args(["install", &disk, "--password-stdin"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() { Ok(c) => c, Err(e) => return HwResp::Err { msg: e.to_string() } };
+    s.install = InstallState { running: true, step: "Starting".into(), ..Default::default() }; drop(s);
+    let st = st.clone();
+    std::thread::spawn(move || {
+        if let Some(mut i) = c.stdin.take() { let _ = writeln!(i, "{password}"); }
+        for l in c.stdout.take().into_iter().flat_map(|o| io::BufReader::new(o).lines()).map_while(Result::ok) { if let (Some((p, t)), Ok(mut s)) = (l.split_once("% "), st.lock()) { s.install.pct = p.parse().unwrap_or(s.install.pct); s.install.step = t.into() } }
+        let mut err = String::new(); if let Some(mut e) = c.stderr.take() { let _ = e.read_to_string(&mut err); }
+        let ok = c.wait().is_ok_and(|x| x.success());
+        if let Ok(mut s) = st.lock() { s.install.running = false; s.install.done = ok; if !ok { let m = err.trim().trim_start_matches("osctl: "); eprintln!("install: {m}"); s.install.error = Some(if m.is_empty() { "the installer stopped unexpectedly".into() } else { m.into() }) } }
+    });
+    HwResp::Ok
+}
 fn power(a: PowerAction) -> HwResp {
     let q = match a { PowerAction::Poweroff => InitReq::Poweroff, PowerAction::Reboot => InitReq::Reboot, PowerAction::Suspend => InitReq::Suspend };
     match request::<_, InitResp>(paths::INIT, &q) { Ok(InitResp::Ok) => HwResp::Ok, Ok(InitResp::Err { msg }) => HwResp::Err { msg }, Ok(_) => HwResp::Ok, Err(e) => HwResp::Err { msg: e.to_string() } }

@@ -1,0 +1,49 @@
+# Boots the ISO in real VirtualBox. Screenshots and logs are kept as Git blobs so they can be read through the API.
+name: VirtualBox
+on:
+  push:
+    branches: [arena/66ffd37a-os]
+    paths: ["release/*.iso", "tests/vbox_ci.py", ".github/workflows/virtualbox.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install VirtualBox
+        run: |
+          mkdir -p shots; exec > >(tee shots/setup.log) 2>&1; set -x
+          uname -r; lscpu; ls -l /dev/kvm || true; lsmod | grep kvm || true; df -h .
+          curl -fsSL https://www.virtualbox.org/download/oracle_vbox_2016.asc | sudo gpg --dearmor -o /usr/share/keyrings/vbox.gpg
+          echo "deb [arch=amd64 signed-by=/usr/share/keyrings/vbox.gpg] https://download.virtualbox.org/virtualbox/debian noble contrib" | sudo tee /etc/apt/sources.list.d/vbox.list
+          sudo apt-get update -q | tail -3; apt-cache search --names-only '^virtualbox-7'
+          P=$(apt-cache search --names-only '^virtualbox-7' | awk '{print $1}' | sort -V | tail -1)
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -yq linux-headers-$(uname -r) $P > apt.log 2>&1 || true; tail -15 apt.log
+          sudo /sbin/vboxconfig || sudo tail -60 /var/log/vbox-setup.log
+          sudo modprobe -r kvm_amd || true; sudo modprobe -r kvm_intel || true; sudo modprobe -r kvm || true
+          sudo modprobe vboxdrv || { sudo dmesg | tail -20; exit 1; }
+          sudo modprobe vboxnetflt || true; sudo modprobe vboxnetadp || true; VBoxManage --version
+      - name: Boot
+        run: |
+          python3 - <<'P'
+          import glob
+          b = open(glob.glob("release/*.iso")[0], "rb").read(); a = b"quiet loglevel=3 fbcon=nodefer vt.global_cursor_default=0"; n = b"os.debug_shell console=ttyS0 loglevel=7"
+          print("command lines patched for serial logging:", b.count(a)); open("test.iso", "wb").write(b.replace(a, n.ljust(len(a))))
+          P
+          I=$PWD/test.iso; T="sudo python3 tests/vbox_ci.py $I shots"
+          $T vmsvga-default || true
+          $T vboxsvga graphicscontroller=vboxsvga vram=64 mouse=usbtablet cpus=2 memory=2048 || true
+          $T vboxvga graphicscontroller=vboxvga || true
+          $T efi-vmsvga firmware=efi || true
+          $T install-bios install=yes memory=2048 cpus=2 || true
+          $T install-efi install=yes firmware=efi memory=2048 cpus=2 || true
+          sudo chown -R $USER shots; sudo dmesg | tail -40 > shots/dmesg.log
+      - name: Publish results
+        if: always()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          tar -cJf r.txz shots; base64 -w0 r.txz | jq -Rs '{content: ., encoding: "base64"}' > b.json; ls -l r.txz
+          echo "::notice title=results::$(gh api repos/$GITHUB_REPOSITORY/git/blobs --input b.json -q .sha)"

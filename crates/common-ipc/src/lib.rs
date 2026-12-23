@@ -53,9 +53,15 @@ pub enum PowerAction { Poweroff, Reboot, Suspend }
 pub enum HwReq {
     Snapshot, Subscribe, SetBrightness { pct: u8 }, SetVolume { pct: u8 }, SetMute { mute: bool },
     SetProfile { profile: PowerProfile }, Power { action: PowerAction }, Auth { user: String, password: String },
+    /** Live session only. */ Disks, Install { disk: String, password: String }, InstallStatus,
 }
+/// A disk the live system could be installed on. `blocked` says why not.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct InstallTarget { pub dev: String, pub model: String, pub bytes: u64, pub removable: bool, pub blocked: Option<String>, /** This system is already installed on it. */ #[serde(default)] pub installed: bool }
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct InstallState { pub running: bool, pub done: bool, pub pct: u32, pub step: String, pub error: Option<String> }
 #[derive(Serialize, Deserialize, Debug, Clone)]
-pub enum HwResp { Ok, Err { msg: String }, Snapshot(Box<HwSnapshot>), Auth { ok: bool }, Lid { closed: bool } }
+pub enum HwResp { Ok, Err { msg: String }, Snapshot(Box<HwSnapshot>), Auth { ok: bool }, Lid { closed: bool }, Disks(Vec<InstallTarget>), Install(InstallState) }
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
 pub struct HwSnapshot {
     pub cpu_model: String, pub cpu_cores: u32, pub cpu_pct: f32, pub cpu_mhz: u32, pub load1: f32,
