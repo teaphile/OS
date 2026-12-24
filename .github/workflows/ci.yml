@@ -1,0 +1,30 @@
+# Host checks on every push to main and every pull request: the same script a developer runs locally.
+# The VM gates are not here; they need QEMU time and are run by hand (see AGENTS.md) or by virtualbox.yml.
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  host-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache downloaded sources
+        uses: actions/cache@v4
+        with:
+          path: build/dl
+          key: ferrite-dl-${{ hashFiles('builder/pins/**') }}
+      - name: Bootstrap pinned toolchain and crates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./builder/bootstrap.sh
+      - name: Host checks
+        run: ./builder/check.sh
