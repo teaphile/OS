@@ -45,6 +45,26 @@ Nothing outside this directory is changed, and root is not needed.
 ```
 
 ## Test
-Run one at a time, after a build: `tests/test_boot_bios.sh`, `test_install.sh`, `test_boot_uefi.sh`, `test_gui_software.sh`, `test_gui_virgl.sh`. Exit 77 means skipped. Logs and screenshots go to `build/test-logs/`. GitHub Actions also starts and installs the ISO in real VirtualBox (`tests/vbox_ci.py`).
+Host checks, no VM: `./builder/check.sh` (script and Python syntax, `cargo test`, clippy). GitHub Actions runs the same script on every push to `main` and every pull request (`.github/workflows/ci.yml`).
+
+VM gates, run one at a time, after a build: `tests/test_boot_bios.sh`, `test_install.sh`, `test_boot_uefi.sh`, `test_gui_software.sh`, `test_gui_virgl.sh`. Exit 77 means skipped. Logs and screenshots go to `build/test-logs/`. GitHub Actions also starts and installs the ISO in real VirtualBox (`tests/vbox_ci.py`).
 
 See [docs/PROGRESS.md](docs/PROGRESS.md) for results and [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) for what is missing.
+
+## Security
+Ferrite is a research preview, and it is not hardened. Packages and updates are **not signed**. The live image and the prebuilt disk use the password `live`. The boot menu's **Recovery shell** gives root without a password, so anyone at the console has root. [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) sets out what is and is not protected, and [SECURITY.md](SECURITY.md) explains how to report a problem privately.
+
+## Documentation
+| Document | For |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How boot, the daemons, IPC and updates fit together |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | Why the design is the way it is |
+| [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) | Trust, protections and the known gaps, in order of severity |
+| [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) | What is not built, not tested, or defective |
+| [docs/PROGRESS.md](docs/PROGRESS.md) | Measured results, with the host they ran on |
+| [AGENTS.md](AGENTS.md) | Constraints and commands for people and AI agents working on the code |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to propose and test a change |
+| [SECURITY.md](SECURITY.md) | Reporting a vulnerability |
+
+## License
+Ferrite is free software under the [GNU General Public License, version 3 or later](LICENSE).

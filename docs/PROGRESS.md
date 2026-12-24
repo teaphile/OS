@@ -10,6 +10,7 @@ Results from 2026-12-23, all gates on one build. Host: 2 vCPU, no `/dev/kvm`, so
 | `tests/test_gui_software.sh` | 26/26: desktop, five settings pages, lock, three adapters, safe graphics, 512 MiB |
 | `tests/test_install.sh` | 22/22: installed through the window (BIOS) and `osctl` (UEFI), restart into the disk, new password, file system check |
 | VirtualBox 7.2.24 on GitHub Actions | Desktop, launcher and terminal with VMSVGA, VBoxVGA, VBoxSVGA and EFI; install, restart and unlock under BIOS and EFI (screenshots checked) |
+| `builder/check.sh` (2026-12-24, same 2 vCPU host) | Passed: script and Python syntax, 51 unit tests (1 ignored), clippy correctness lints |
 | `tests/test_gui_virgl.sh` | **Skipped** (exit 77): this QEMU has no virgl device |
 
 | Target | Measured | Verdict |
